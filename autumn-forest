@@ -1,0 +1,21 @@
+#!/usr/bin/env sh
+set -eu
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+APP_BIN="$SCRIPT_DIR/build/compose/binaries/main/app/AutumnForest.app/Contents/MacOS/AutumnForest"
+
+if [ -x "$APP_BIN" ]; then
+    exec "$APP_BIN" "$@"
+fi
+
+UBER_JAR="$(find "$SCRIPT_DIR/build/compose/jars" -maxdepth 1 -name 'AutumnForest-*.jar' 2>/dev/null | head -n 1 || true)"
+if [ -n "$UBER_JAR" ]; then
+    if command -v java >/dev/null 2>&1; then
+        exec java -jar "$UBER_JAR" "$@"
+    elif [ -x /opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home/bin/java ]; then
+        exec /opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home/bin/java -jar "$UBER_JAR" "$@"
+    fi
+fi
+
+echo "No packaged binary or runnable Uber-JAR found. Build with: gradle createDistributable packageUberJarForCurrentOs" >&2
+exit 1

@@ -1,0 +1,47 @@
+# Safety-critical & sensitive configuration
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+local.properties
+secrets.properties
+*credentials*.json
+
+# Gradle & Kotlin build / cache / generated outputs
+.gradle/
+.kotlin/
+build/
+out/
+bin/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+*.hprof
+*.log
+hs_err_pid*
+replay_pid*
+
+# IDE & editor files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# macOS metadata & system files
+.DS_Store
+**/.DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
