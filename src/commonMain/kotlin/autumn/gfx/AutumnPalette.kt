@@ -188,6 +188,23 @@ object AutumnPalette {
     const val TREE_DAY_LIGHT_CAST: Int = 0xFFFFECA8.toInt()
     const val TREE_EVENING_LIGHT_CAST: Int = 0xFFF27D42.toInt()
 
+    // Dark oak pixel-art UI frame bark & semi-transparent brown UI interior fill
+    const val UI_OAK_BARK_ABYSS: Int = 0xFF21130A.toInt()
+    const val UI_OAK_BARK_CREVICE: Int = 0xFF2E1B0F.toInt()
+    const val UI_OAK_BARK_MAIN: Int = 0xFF3D2516.toInt()
+    const val UI_OAK_BARK_RIDGE: Int = 0xFF4D301D.toInt()
+    const val UI_OAK_BARK_HIGHLIGHT: Int = 0xFF5D3C25.toInt()
+
+    val uiOakBarkRamp: IntArray = intArrayOf(
+        UI_OAK_BARK_ABYSS,
+        UI_OAK_BARK_CREVICE,
+        UI_OAK_BARK_MAIN,
+        UI_OAK_BARK_RIDGE,
+        UI_OAK_BARK_HIGHLIGHT,
+    )
+
+    const val UI_MENU_BROWN_FILL: Int = 0xC8352013.toInt()
+
     // Light-brown bark ramp (5 stops, 30% darker)
     const val BARK_CREVICE_DARK: Int = 0xFF4D321E.toInt()
     const val BARK_OAK_SHADOW: Int = 0xFF624027.toInt()

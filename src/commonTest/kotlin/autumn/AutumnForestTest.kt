@@ -9,6 +9,12 @@ import autumn.gfx.PixelBuffer
 import autumn.simulation.ForestSimulation
 import autumn.simulation.LeafLifecycleState
 import autumn.time.TimeOfDay
+import autumn.ui.BARK_BORDER_THICKNESS_CELLS
+import autumn.ui.MENU_BUTTON_LABEL
+import autumn.ui.MenuUiController
+import autumn.ui.computeMenuLayoutMetrics
+import autumn.ui.computeMenuPopupTransform
+import autumn.ui.oakBarkBorderColorAt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -762,6 +768,92 @@ class AutumnForestTest {
             smallerDistantLeaves.any { it.sizeTier == LeafSizeTier.SMALL || it.sizeTier == LeafSizeTier.TINY },
             "Farther trees (baseY <= 122) must drop smaller (SMALL or TINY) leaves",
         )
+    }
+
+    @Test
+    fun menuOakBarkOutlineUsesDarkerOakPaletteAndMatchesBetweenButtonAndScreen() {
+        assertEquals("Menu", MENU_BUTTON_LABEL)
+        assertEquals(AutumnPalette.barkRamp.size, AutumnPalette.uiOakBarkRamp.size)
+        for (i in AutumnPalette.uiOakBarkRamp.indices) {
+            val oakLum = perceivedLuminance(AutumnPalette.uiOakBarkRamp[i])
+            val treeBarkLum = perceivedLuminance(AutumnPalette.barkRamp[i])
+            assertTrue(
+                oakLum < treeBarkLum,
+                "UI dark oak stop $i ($oakLum) must be darker than tree bark stop $i ($treeBarkLum)",
+            )
+        }
+
+        val fill = AutumnPalette.UI_MENU_BROWN_FILL
+        val alpha = (fill ushr 24) and 0xFF
+        val r = (fill ushr 16) and 0xFF
+        val g = (fill ushr 8) and 0xFF
+        val b = fill and 0xFF
+        assertTrue(alpha in 120..235, "Menu fill must be semi-transparent, alpha=$alpha")
+        assertTrue(r > g && g > b, "Menu fill must be brown (R=$r > G=$g > B=$b)")
+
+        val uiRampSet = AutumnPalette.uiOakBarkRamp.toSet()
+        for ((cols, rows) in listOf(32 to 15, 160 to 100)) {
+            val observedShades = mutableSetOf<Int>()
+            for (y in 0 until rows) {
+                for (x in 0 until cols) {
+                    val color = oakBarkBorderColorAt(x, y, cols, rows, BARK_BORDER_THICKNESS_CELLS)
+                    val inInterior = x in BARK_BORDER_THICKNESS_CELLS until (cols - BARK_BORDER_THICKNESS_CELLS) &&
+                        y in BARK_BORDER_THICKNESS_CELLS until (rows - BARK_BORDER_THICKNESS_CELLS)
+                    val isCorner = (x == 0 || x == cols - 1) && (y == 0 || y == rows - 1)
+                    if (inInterior || isCorner) {
+                        assertEquals(0, color, "Interior/corner at ($x, $y) must remain transparent")
+                    } else {
+                        assertTrue(color in uiRampSet, "Border pixel at ($x, $y) must belong to uiOakBarkRamp")
+                        observedShades.add(color)
+                    }
+                }
+            }
+            assertTrue(
+                observedShades.size >= 4,
+                "Expected multi-tone oak bark texture on ${cols}x$rows border, observed ${observedShades.size} shades",
+            )
+        }
+    }
+
+    @Test
+    fun menuButtonTogglesScreenAndAnimatesFromButtonToCenteredScreenWithSpacing() {
+        val controller = MenuUiController()
+        assertEquals(false, controller.isOpen)
+        assertEquals(true, controller.onMenuButtonClick())
+        assertEquals(true, controller.isOpen)
+        assertEquals(false, controller.onMenuButtonClick())
+        assertEquals(false, controller.isOpen)
+
+        val vw = 960f
+        val vh = 540f
+        val metrics = computeMenuLayoutMetrics(vw, vh)
+
+        // Button in upper-left with spacing from left and top edges
+        assertTrue(metrics.buttonBounds.left >= 12f, "Button must have left spacing")
+        assertTrue(metrics.buttonBounds.top >= 12f, "Button must have top spacing")
+        assertTrue(metrics.buttonBounds.right < vw * 0.25f, "Button must stay in upper-left quadrant")
+        assertTrue(metrics.buttonBounds.bottom < vh * 0.25f, "Button must stay near upper-left")
+
+        // Screen sits in middle, does not fill entire viewport, with spacing from Menu button & corners
+        assertTrue(metrics.panelBounds.left > metrics.buttonBounds.right, "Screen must leave horizontal gap from Menu button")
+        assertTrue(metrics.panelBounds.top > metrics.buttonBounds.bottom, "Screen must leave vertical gap below Menu button")
+        assertTrue(vw - metrics.panelBounds.right >= 80f, "Screen must not fill right edge")
+        assertTrue(vh - metrics.panelBounds.bottom >= 60f, "Screen must not fill bottom edge")
+        assertTrue(kotlin.math.abs(metrics.panelBounds.centerX - vw * 0.5f) < 1f, "Screen must be horizontally centered")
+
+        val tStart = computeMenuPopupTransform(metrics, 0f)
+        val tMid = computeMenuPopupTransform(metrics, 0.5f)
+        val tEnd = computeMenuPopupTransform(metrics, 1f)
+
+        assertTrue(kotlin.math.abs(tStart.centerX - metrics.buttonBounds.centerX) < 0.1f)
+        assertTrue(kotlin.math.abs(tStart.centerY - metrics.buttonBounds.centerY) < 0.1f)
+        assertTrue(tStart.scaleX < tMid.scaleX && tMid.scaleX < tEnd.scaleX)
+        assertTrue(tStart.scaleY < tMid.scaleY && tMid.scaleY < tEnd.scaleY)
+        assertTrue(kotlin.math.abs(tEnd.centerX - metrics.panelBounds.centerX) < 0.1f)
+        assertTrue(kotlin.math.abs(tEnd.centerY - metrics.panelBounds.centerY) < 0.1f)
+        assertEquals(1f, tEnd.scaleX)
+        assertEquals(1f, tEnd.scaleY)
+        assertEquals(1f, tEnd.alpha)
     }
 
     private fun perceivedLuminance(argb: Int): Double {
