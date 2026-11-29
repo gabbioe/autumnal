@@ -248,6 +248,21 @@ object AutumnPalette {
         RED_SCARLET_HIGHLIGHT,
     )
 
+    // Richer reddish-hue leaf ramp (5 stops) mixed into the Tasks header outline
+    const val RED_ROSEWOOD_VEIN: Int = 0xFF470B10.toInt()
+    const val RED_GARNET_SHADOW: Int = 0xFF631118.toInt()
+    const val RED_RUBY_MID: Int = 0xFF8E1B22.toInt()
+    const val RED_CARMINE_BRIGHT: Int = 0xFFB0262C.toInt()
+    const val RED_VERMILION_HIGHLIGHT: Int = 0xFFC83A38.toInt()
+
+    val reddishLeafRamp: IntArray = intArrayOf(
+        RED_ROSEWOOD_VEIN,
+        RED_GARNET_SHADOW,
+        RED_RUBY_MID,
+        RED_CARMINE_BRIGHT,
+        RED_VERMILION_HIGHLIGHT,
+    )
+
     /**
      * Resolves a canopy foliage color from either [orangeRamp] or [redRamp],
      * clamping [shadeIndex] to the valid bounds of the selected ramp.

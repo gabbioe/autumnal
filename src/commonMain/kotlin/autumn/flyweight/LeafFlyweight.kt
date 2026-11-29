@@ -34,6 +34,7 @@ enum class LeafColorTone(
     val bodyArgb: Int,
     val highlightArgb: Int,
     val veinArgb: Int,
+    val isReddishHeaderHue: Boolean = false,
 ) {
     // 6 Orange-dominant variants
     BURNT_ORANGE(
@@ -100,11 +101,38 @@ enum class LeafColorTone(
         bodyArgb = AutumnPalette.RED_RUST,
         highlightArgb = AutumnPalette.RED_SCARLET_HIGHLIGHT,
         veinArgb = AutumnPalette.BARK_CREVICE_DARK,
+    ),
+
+    // 3 Reddish-hue variants blended into the Tasks header outline
+    RUBY_RED(
+        isOrangeDominant = false,
+        shadowArgb = AutumnPalette.RED_GARNET_SHADOW,
+        bodyArgb = AutumnPalette.RED_RUBY_MID,
+        highlightArgb = AutumnPalette.RED_CARMINE_BRIGHT,
+        veinArgb = AutumnPalette.RED_ROSEWOOD_VEIN,
+        isReddishHeaderHue = true,
+    ),
+    CARMINE_RED(
+        isOrangeDominant = false,
+        shadowArgb = AutumnPalette.RED_RUBY_MID,
+        bodyArgb = AutumnPalette.RED_CARMINE_BRIGHT,
+        highlightArgb = AutumnPalette.RED_VERMILION_HIGHLIGHT,
+        veinArgb = AutumnPalette.RED_GARNET_SHADOW,
+        isReddishHeaderHue = true,
+    ),
+    GARNET_ROSE(
+        isOrangeDominant = false,
+        shadowArgb = AutumnPalette.RED_GARNET_SHADOW,
+        bodyArgb = AutumnPalette.RED_CARMINE_BRIGHT,
+        highlightArgb = AutumnPalette.RED_VERMILION_HIGHLIGHT,
+        veinArgb = AutumnPalette.RED_ROSEWOOD_VEIN,
+        isReddishHeaderHue = true,
     );
 
     companion object {
         private val orangeTones = entries.filter { it.isOrangeDominant }
-        private val redTones = entries.filter { !it.isOrangeDominant }
+        private val redTones = entries.filter { !it.isOrangeDominant && !it.isReddishHeaderHue }
+        private val reddishHeaderTones = entries.filter { it.isReddishHeaderHue }
 
         /**
          * Selects a tone using a ~72% orange / ~28% red distribution from [unitRandom] in [0, 1).
@@ -113,6 +141,21 @@ enum class LeafColorTone(
             val pool = if (unitRandom < 0.72f) orangeTones else redTones
             val index = (secondaryUnit * pool.size).toInt().coerceIn(0, pool.lastIndex)
             return pool[index]
+        }
+
+        /**
+         * Selects a tone for the Tasks header outline, mixing existing autumn leaf sprites
+         * (~55%) with the brighter reddish-hue leaf sprites (~45%).
+         */
+        fun selectTasksHeaderTone(unitRandom: Float, secondaryUnit: Float): LeafColorTone {
+            if (unitRandom < 0.45f) {
+                val index = (secondaryUnit * reddishHeaderTones.size)
+                    .toInt()
+                    .coerceIn(0, reddishHeaderTones.lastIndex)
+                return reddishHeaderTones[index]
+            }
+            val normalized = ((unitRandom - 0.45f) / 0.55f).coerceIn(0f, 0.9999f)
+            return selectWeighted(normalized, secondaryUnit)
         }
     }
 }

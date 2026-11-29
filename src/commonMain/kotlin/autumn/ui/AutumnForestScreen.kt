@@ -12,14 +12,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -42,14 +40,16 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import autumn.flyweight.LeafFlyweightFactory
 import autumn.gfx.AutumnPalette
 import autumn.gfx.PixelBuffer
 import autumn.simulation.ForestSimulation
-import autumn.simulation.SimulationStats
 import kotlinx.coroutines.isActive
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -59,8 +59,30 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun AutumnForestApp() {
-    MaterialTheme {
-        AutumnForestScreen()
+    val pixelifyFont = remember { pixelifySansFontFamily() }
+    val baseTypography = MaterialTheme.typography
+    val pixelifyTypography = remember(pixelifyFont, baseTypography) {
+        baseTypography.copy(
+            displayLarge = baseTypography.displayLarge.copy(fontFamily = pixelifyFont),
+            displayMedium = baseTypography.displayMedium.copy(fontFamily = pixelifyFont),
+            displaySmall = baseTypography.displaySmall.copy(fontFamily = pixelifyFont),
+            headlineLarge = baseTypography.headlineLarge.copy(fontFamily = pixelifyFont),
+            headlineMedium = baseTypography.headlineMedium.copy(fontFamily = pixelifyFont),
+            headlineSmall = baseTypography.headlineSmall.copy(fontFamily = pixelifyFont),
+            titleLarge = baseTypography.titleLarge.copy(fontFamily = pixelifyFont),
+            titleMedium = baseTypography.titleMedium.copy(fontFamily = pixelifyFont),
+            titleSmall = baseTypography.titleSmall.copy(fontFamily = pixelifyFont),
+            bodyLarge = baseTypography.bodyLarge.copy(fontFamily = pixelifyFont),
+            bodyMedium = baseTypography.bodyMedium.copy(fontFamily = pixelifyFont),
+            bodySmall = baseTypography.bodySmall.copy(fontFamily = pixelifyFont),
+            labelLarge = baseTypography.labelLarge.copy(fontFamily = pixelifyFont),
+            labelMedium = baseTypography.labelMedium.copy(fontFamily = pixelifyFont),
+            labelSmall = baseTypography.labelSmall.copy(fontFamily = pixelifyFont),
+        )
+    }
+
+    MaterialTheme(typography = pixelifyTypography) {
+        AutumnForestScreen(pixelifyFont = pixelifyFont)
     }
 }
 
@@ -69,13 +91,13 @@ fun AutumnForestApp() {
  * nearest-neighbor scanline batching and pointer-driven wind/rustle gusts.
  */
 @Composable
-fun AutumnForestScreen() {
+fun AutumnForestScreen(
+    pixelifyFont: FontFamily = remember { pixelifySansFontFamily() },
+) {
     val simulation = remember { ForestSimulation() }
     val pixelBuffer = remember { PixelBuffer() }
     var frameTick by remember { mutableLongStateOf(0L) }
-    var stats by remember { mutableStateOf(simulation.stats()) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    var showOverlay by remember { mutableStateOf(true) }
 
     LaunchedEffect(simulation) {
         simulation.renderTo(pixelBuffer)
@@ -90,7 +112,6 @@ fun AutumnForestScreen() {
                 }
                 lastFrameNanos = frameNanos
                 simulation.renderTo(pixelBuffer)
-                stats = simulation.stats()
                 frameTick++
             }
         }
@@ -105,6 +126,7 @@ fun AutumnForestScreen() {
             easing = FastOutSlowInEasing,
         ),
     )
+    val latestMenuProgress by rememberUpdatedState(menuProgress)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -114,6 +136,9 @@ fun AutumnForestScreen() {
             .pointerInput(simulation) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!menuController.shouldAllowForestGust(latestMenuProgress)) {
+                        return@awaitEachGesture
+                    }
                     toLogicalPoint(down.position, canvasSize)?.let { (lx, ly) ->
                         simulation.triggerGustAt(lx, ly)
                     }
@@ -124,6 +149,9 @@ fun AutumnForestScreen() {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull() ?: break
                         if (!change.pressed) break
+                        if (!menuController.shouldAllowForestGust(latestMenuProgress)) {
+                            continue
+                        }
 
                         val distSinceTrigger = hypot(
                             change.position.x - lastTriggerPos.x,
@@ -182,10 +210,41 @@ fun AutumnForestScreen() {
                     .clickable(
                         interactionSource = panelInteraction,
                         indication = null,
-                    ) {
-                        // Consume clicks inside the Menu screen so background gusts do not fire through it
-                    },
-            ) {}
+                    ) {},
+            ) {
+                LeafSpriteFramedBox(
+                    flyweightFactory = simulation.flyweightFactory,
+                    seed = 137,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(
+                            x = menuMetrics.tasksHeaderBounds.left.dp,
+                            y = menuMetrics.tasksHeaderBounds.top.dp,
+                        )
+                        .size(
+                            width = menuMetrics.tasksHeaderBounds.width.dp,
+                            height = menuMetrics.tasksHeaderBounds.height.dp,
+                        ),
+                ) {
+                    Text(
+                        text = TASKS_HEADER_LABEL,
+                        color = Color(0xFFFFEBD2),
+                        fontSize = TASKS_HEADER_FONT_SIZE_SP.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = pixelifyFont,
+                        style = TextStyle(
+                            shadow = Shadow(
+                                color = Color(0xCC1A0D07),
+                                offset = Offset(2f, 2f),
+                                blurRadius = 0f,
+                            ),
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp),
+                    )
+                }
+            }
         }
 
         val buttonInteraction = remember { MutableInteractionSource() }
@@ -211,21 +270,12 @@ fun AutumnForestScreen() {
             Text(
                 text = MENU_BUTTON_LABEL,
                 color = Color(0xFFF3DEC4),
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = pixelifyFont,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-
-        DiagnosticsOverlay(
-            stats = stats,
-            expanded = showOverlay,
-            onToggle = { showOverlay = !showOverlay },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp),
-        )
     }
 }
 
@@ -240,42 +290,101 @@ private fun OakBarkFramedBox(
     cellSize: Dp = BARK_PIXEL_CELL_DP.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val borderThickness = cellSize * borderCells
+    PixelFramedBox(
+        modifier = modifier,
+        interiorMarginCells = borderCells,
+        cellSize = cellSize,
+        buildBorderGrid = { cols, rows ->
+            IntArray(cols * rows) { idx ->
+                val col = idx % cols
+                val row = idx / cols
+                oakBarkBorderColorAt(
+                    cellX = col,
+                    cellY = row,
+                    totalColumns = cols,
+                    totalRows = rows,
+                    borderCells = borderCells,
+                    seed = seed,
+                )
+            }
+        },
+        content = content,
+    )
+}
+
+/**
+ * Brown UI container sharing the Menu screen's background opacity, outlined along its edge
+ * path by sparse, staggered Flyweight autumn leaf sprites.
+ */
+@Composable
+private fun LeafSpriteFramedBox(
+    flyweightFactory: LeafFlyweightFactory,
+    modifier: Modifier = Modifier,
+    seed: Int = 137,
+    pathMarginCells: Int = TASKS_OUTLINE_PATH_MARGIN_CELLS,
+    cellSize: Dp = LEAF_PIXEL_CELL_DP.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    PixelFramedBox(
+        modifier = modifier,
+        interiorMarginCells = pathMarginCells,
+        cellSize = cellSize,
+        drawInteriorFill = TASKS_HEADER_DRAWS_OWN_BACKGROUND,
+        buildBorderGrid = { cols, rows ->
+            rasterizeTasksLeafBorderGrid(
+                totalColumns = cols,
+                totalRows = rows,
+                flyweightFactory = flyweightFactory,
+                pathMarginCells = pathMarginCells,
+                seed = seed,
+            )
+        },
+        content = content,
+    )
+}
+
+@Composable
+private fun PixelFramedBox(
+    modifier: Modifier,
+    interiorMarginCells: Int,
+    cellSize: Dp,
+    drawInteriorFill: Boolean = true,
+    buildBorderGrid: (cols: Int, rows: Int) -> IntArray,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interiorPadding = if (drawInteriorFill) cellSize * interiorMarginCells else 0.dp
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val cellPx = cellSize.toPx().coerceAtLeast(1f)
-            val cols = (size.width / cellPx).roundToInt().coerceAtLeast(borderCells * 2 + 1)
-            val rows = (size.height / cellPx).roundToInt().coerceAtLeast(borderCells * 2 + 1)
+            val cols = (size.width / cellPx).roundToInt().coerceAtLeast(interiorMarginCells * 2 + 2)
+            val rows = (size.height / cellPx).roundToInt().coerceAtLeast(interiorMarginCells * 2 + 2)
             val stepX = size.width / cols
             val stepY = size.height / rows
 
-            val innerLeft = (borderCells * stepX).roundToInt().toFloat()
-            val innerTop = (borderCells * stepY).roundToInt().toFloat()
-            val innerRight = ((cols - borderCells) * stepX).roundToInt().toFloat()
-            val innerBottom = ((rows - borderCells) * stepY).roundToInt().toFloat()
+            if (drawInteriorFill) {
+                val innerLeft = (interiorMarginCells * stepX).roundToInt().toFloat()
+                val innerTop = (interiorMarginCells * stepY).roundToInt().toFloat()
+                val innerRight = ((cols - interiorMarginCells) * stepX).roundToInt().toFloat()
+                val innerBottom = ((rows - interiorMarginCells) * stepY).roundToInt().toFloat()
 
-            drawRect(
-                color = Color(AutumnPalette.UI_MENU_BROWN_FILL),
-                topLeft = Offset(innerLeft, innerTop),
-                size = Size(
-                    width = (innerRight - innerLeft).coerceAtLeast(0f),
-                    height = (innerBottom - innerTop).coerceAtLeast(0f),
-                ),
-            )
+                drawRect(
+                    color = Color(AutumnPalette.UI_MENU_BROWN_FILL),
+                    topLeft = Offset(innerLeft, innerTop),
+                    size = Size(
+                        width = (innerRight - innerLeft).coerceAtLeast(0f),
+                        height = (innerBottom - innerTop).coerceAtLeast(0f),
+                    ),
+                )
+            }
 
+            val borderGrid = buildBorderGrid(cols, rows)
             for (row in 0 until rows) {
                 val y0 = (row * stepY).roundToInt().toFloat()
                 val y1 = ((row + 1) * stepY).roundToInt().toFloat()
                 val cellHeight = (y1 - y0).coerceAtLeast(1f)
+                val rowOffset = row * cols
                 for (col in 0 until cols) {
-                    val argb = oakBarkBorderColorAt(
-                        cellX = col,
-                        cellY = row,
-                        totalColumns = cols,
-                        totalRows = rows,
-                        borderCells = borderCells,
-                        seed = seed,
-                    )
+                    val argb = borderGrid[rowOffset + col]
                     if (argb != 0) {
                         val x0 = (col * stepX).roundToInt().toFloat()
                         val x1 = ((col + 1) * stepX).roundToInt().toFloat()
@@ -291,63 +400,9 @@ private fun OakBarkFramedBox(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .padding(borderThickness),
+                .padding(interiorPadding),
             content = content,
         )
-    }
-}
-
-@Composable
-private fun DiagnosticsOverlay(
-    stats: SimulationStats,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = Color(0xAA241712),
-        shape = RoundedCornerShape(6.dp),
-        modifier = modifier.clickable(onClick = onToggle),
-    ) {
-        if (!expanded) {
-            Text(
-                text = "Info",
-                color = Color(0xFFEBD2B7),
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        } else {
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                val normalizedMinute = ((stats.minuteOfDay % 1440) + 1440) % 1440
-                val hh = (normalizedMinute / 60).toString().padStart(2, '0')
-                val mm = (normalizedMinute % 60).toString().padStart(2, '0')
-                Text(
-                    text = "${PixelBuffer.VIRTUAL_WIDTH}x${PixelBuffer.VIRTUAL_HEIGHT} Pixel Grid | Click/Drag: Wind Gust",
-                    color = Color(0xFFF6C58D),
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Text(
-                    text = "Time: ${stats.timeOfDay} ($hh:$mm)",
-                    color = Color(0xFFF6C58D),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Text(
-                    text = "Leaves: ${stats.fallingLeafCount} falling, ${stats.landedLeafCount} on ground (20s TTL)",
-                    color = Color(0xFFEBD2B7),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Text(
-                    text = "Flyweights: ${stats.cachedFlyweights} shared sprites (${stats.flyweightCacheHits}/${stats.totalSpriteLookups} hits)",
-                    color = Color(0xFFD9A778),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-            }
-        }
     }
 }
 

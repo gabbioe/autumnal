@@ -12,9 +12,17 @@ import autumn.time.TimeOfDay
 import autumn.ui.BARK_BORDER_THICKNESS_CELLS
 import autumn.ui.MENU_BUTTON_LABEL
 import autumn.ui.MenuUiController
+import autumn.ui.SHOW_TOP_RIGHT_STATS_WINDOW
+import autumn.ui.TASKS_HEADER_BODY_MARGIN_CELLS
+import autumn.ui.TASKS_HEADER_DRAWS_OWN_BACKGROUND
+import autumn.ui.TASKS_HEADER_FONT_SIZE_SP
+import autumn.ui.TASKS_HEADER_LABEL
+import autumn.ui.buildTasksOutlineLeaves
 import autumn.ui.computeMenuLayoutMetrics
 import autumn.ui.computeMenuPopupTransform
+import autumn.ui.isPixelifySansFontBundled
 import autumn.ui.oakBarkBorderColorAt
+import autumn.ui.rasterizeTasksLeafBorderGrid
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -819,10 +827,19 @@ class AutumnForestTest {
     fun menuButtonTogglesScreenAndAnimatesFromButtonToCenteredScreenWithSpacing() {
         val controller = MenuUiController()
         assertEquals(false, controller.isOpen)
+        assertEquals(true, controller.isForestGustInputEnabled)
+        assertEquals(true, controller.shouldAllowForestGust(0f))
+
         assertEquals(true, controller.onMenuButtonClick())
         assertEquals(true, controller.isOpen)
+        assertEquals(false, controller.isForestGustInputEnabled)
+        assertEquals(false, controller.shouldAllowForestGust(1f))
+
         assertEquals(false, controller.onMenuButtonClick())
         assertEquals(false, controller.isOpen)
+        assertEquals(true, controller.isForestGustInputEnabled)
+        assertEquals(false, controller.shouldAllowForestGust(0.4f))
+        assertEquals(true, controller.shouldAllowForestGust(0f))
 
         val vw = 960f
         val vh = 540f
@@ -834,11 +851,13 @@ class AutumnForestTest {
         assertTrue(metrics.buttonBounds.right < vw * 0.25f, "Button must stay in upper-left quadrant")
         assertTrue(metrics.buttonBounds.bottom < vh * 0.25f, "Button must stay near upper-left")
 
-        // Screen sits in middle, does not fill entire viewport, with spacing from Menu button & corners
-        assertTrue(metrics.panelBounds.left > metrics.buttonBounds.right, "Screen must leave horizontal gap from Menu button")
+        // Enlarged 1.5x screen stays centered horizontally, keeps gap below Menu button & from edges
+        assertTrue(metrics.panelBounds.width >= 820f, "Enlarged Menu screen width must reflect ~1.5x increase (${metrics.panelBounds.width})")
+        assertTrue(metrics.panelBounds.height >= 440f, "Enlarged Menu screen height must reflect ~1.5x increase (${metrics.panelBounds.height})")
+        assertTrue(metrics.panelBounds.left >= 24f, "Screen must maintain left margin")
+        assertTrue(vw - metrics.panelBounds.right >= 24f, "Screen must maintain right margin")
         assertTrue(metrics.panelBounds.top > metrics.buttonBounds.bottom, "Screen must leave vertical gap below Menu button")
-        assertTrue(vw - metrics.panelBounds.right >= 80f, "Screen must not fill right edge")
-        assertTrue(vh - metrics.panelBounds.bottom >= 60f, "Screen must not fill bottom edge")
+        assertTrue(vh - metrics.panelBounds.bottom >= 16f, "Screen must not fill bottom edge")
         assertTrue(kotlin.math.abs(metrics.panelBounds.centerX - vw * 0.5f) < 1f, "Screen must be horizontally centered")
 
         val tStart = computeMenuPopupTransform(metrics, 0f)
@@ -854,6 +873,88 @@ class AutumnForestTest {
         assertEquals(1f, tEnd.scaleX)
         assertEquals(1f, tEnd.scaleY)
         assertEquals(1f, tEnd.alpha)
+    }
+
+    @Test
+    fun tasksHeaderUsesLeafSpriteOutlineInUpperLeftAndPixelifySansIsBundled() {
+        assertEquals("Tasks", TASKS_HEADER_LABEL)
+        assertEquals(21, TASKS_HEADER_FONT_SIZE_SP)
+        assertEquals(false, SHOW_TOP_RIGHT_STATS_WINDOW)
+        assertEquals(false, TASKS_HEADER_DRAWS_OWN_BACKGROUND)
+
+        val metrics = computeMenuLayoutMetrics(960f, 540f)
+        assertEquals(metrics.buttonBounds.left, metrics.tasksHeaderBounds.left)
+        assertEquals(metrics.buttonBounds.top, metrics.tasksHeaderBounds.top)
+        assertEquals(162f, metrics.tasksHeaderBounds.width)
+        assertEquals(72f, metrics.tasksHeaderBounds.height)
+        assertTrue(metrics.tasksHeaderBounds.width < metrics.panelBounds.width * 0.25f)
+        assertTrue(metrics.tasksHeaderBounds.height < metrics.panelBounds.height * 0.25f)
+
+        val leafColors = LeafColorTone.entries.flatMap { tone ->
+            listOf(tone.shadowArgb, tone.bodyArgb, tone.highlightArgb, tone.veinArgb)
+        }.toSet()
+        val factory = LeafFlyweightFactory()
+        val cols = 54
+        val rows = 24
+        val placements = buildTasksOutlineLeaves(cols, rows, TASKS_HEADER_BODY_MARGIN_CELLS)
+        assertTrue(placements.isNotEmpty())
+        assertTrue(
+            placements.map { it.rotationStep }.toSet().size >= 6,
+            "Tasks underline leaves must use randomized rotations across 45-degree steps",
+        )
+        assertTrue(
+            placements.map { it.variant }.toSet().size >= 2,
+            "Tasks underline must mix multiple leaf variants",
+        )
+        assertTrue(
+            placements.any { it.colorTone.isReddishHeaderHue } &&
+                placements.any { !it.colorTone.isReddishHeaderHue },
+            "Tasks underline must mix existing autumn leaf tones with reddish-hue leaf sprites",
+        )
+
+        // Ends of the curved underline must rise upward compared to the middle dip
+        val leftX = TASKS_HEADER_BODY_MARGIN_CELLS
+        val rightX = cols - 1 - leftX
+        val leftEndAvgY = placements.filter { it.centerX <= leftX + 3 }.map { it.centerY }.average()
+        val rightEndAvgY = placements.filter { it.centerX >= rightX - 3 }.map { it.centerY }.average()
+        val middleAvgY = placements.filter { it.centerX in (cols / 2 - 3)..(cols / 2 + 3) }.map { it.centerY }.average()
+        assertTrue(
+            leftEndAvgY < middleAvgY && rightEndAvgY < middleAvgY,
+            "Tasks leaf underline must curve upward at both ends: left=$leftEndAvgY, mid=$middleAvgY, right=$rightEndAvgY",
+        )
+
+        val grid = rasterizeTasksLeafBorderGrid(
+            totalColumns = cols,
+            totalRows = rows,
+            flyweightFactory = factory,
+            pathMarginCells = TASKS_HEADER_BODY_MARGIN_CELLS,
+            placements = placements,
+        )
+        // A second render pass with the same factory reuses all cached Flyweight sprites
+        rasterizeTasksLeafBorderGrid(
+            totalColumns = cols,
+            totalRows = rows,
+            flyweightFactory = factory,
+            pathMarginCells = TASKS_HEADER_BODY_MARGIN_CELLS,
+            placements = placements,
+        )
+
+        val observedColors = mutableSetOf<Int>()
+        for (y in 0 until rows) {
+            for (x in 0 until cols) {
+                val color = grid[y * cols + x]
+                if (y <= 9) {
+                    assertEquals(0, color, "Upper text region ($x, $y) behind Tasks label must remain clear")
+                }
+                if (color != 0) {
+                    assertTrue(color in leafColors, "Underline pixel at ($x, $y) must come from LeafSpriteFlyweight")
+                    observedColors += color
+                }
+            }
+        }
+        assertTrue(observedColors.size >= 5, "Curved underline must include varied orange and reddish shades")
+        assertTrue(factory.totalRequests > 0L && factory.cacheHits > 0L, "Tasks underline must reuse shared Flyweight leaf sprites")
+        assertTrue(isPixelifySansFontBundled(), "PixelifySans.ttf must be bundled in classpath resources")
     }
 
     private fun perceivedLuminance(argb: Int): Double {
